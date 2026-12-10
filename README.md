@@ -119,7 +119,11 @@ La prueba unitaria cubre transiciones de estado y permisos. La prueba integrada 
 
 ## Integracion Continua
 
-El workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) se ejecuta en `push` y `pull_request` sobre `main`. Valida los Dockerfiles, ejecuta pruebas unitarias y compilación, construye el entorno con Compose y ejecuta el chequeo integrado. En cambios publicados a `main`, publica las cuatro imágenes en GHCR con el SHA del commit y `latest`.
+El workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) se ejecuta en `push` y `pull_request` sobre `main`. Valida Dockerfiles y Terraform, ejecuta pruebas unitarias y compilación, construye el entorno con Compose y ejecuta el chequeo integrado. En cambios publicados a `main`, publica las cuatro imágenes en GHCR con el SHA del commit y `latest`.
+
+## Infraestructura
+
+La configuración Terraform para una VM de demostración en AWS, su red y el estado remoto está en [infra/terraform](infra/terraform/README.md). No se crean recursos automáticamente desde CI; consulta los requisitos de cuenta y coste antes de aplicar.
 
 
 

@@ -21,6 +21,10 @@ jobs:
           node-version: 20
           cache: npm
 
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
       - uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: services/auth/Dockerfile
@@ -33,6 +37,12 @@ jobs:
       - uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: frontend/Dockerfile
+
+      - run: terraform fmt -check -recursive infra/terraform
+      - run: terraform -chdir=infra/terraform/bootstrap-state init -backend=false -input=false -lockfile=readonly
+      - run: terraform -chdir=infra/terraform/bootstrap-state validate
+      - run: terraform -chdir=infra/terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform -chdir=infra/terraform validate
 
       - run: npm ci
       - run: npm test
