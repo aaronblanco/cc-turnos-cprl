@@ -73,7 +73,12 @@ Terraform instala Docker, pero no copia credenciales ni despliega la aplicación
 
 ```powershell
 ssh azureuser@<IP_PUBLICA>
-git clone https://github.com/aaronblanco/cc-turnos-cprl.git
+```
+
+El Compose de Azure está en la rama `dev`, así que clona esa rama:
+
+```bash
+git clone --branch dev --single-branch https://github.com/aaronblanco/cc-turnos-cprl.git
 cd cc-turnos-cprl
 cp .env.example .env
 nano .env
