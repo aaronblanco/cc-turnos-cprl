@@ -109,7 +109,7 @@ Guarda capturas y salidas de terminal, ocultando IDs de suscripción, IPs person
 
 ### Ejecución realizada
 
-El 11-12-2026 se aplicaron los 14 recursos y se desplegaron los cuatro contenedores. La aplicación está disponible en [http://68.221.131.235:8080](http://68.221.131.235:8080).
+El 11-12-2026 se aplicaron los 14 recursos y se desplegaron los cuatro contenedores. Durante la práctica, la aplicación estuvo disponible en `http://68.221.131.235:8080`; la URL dejó de estar activa al ejecutar el teardown.
 
 La deriva se indujo por CLI, manteniendo el puerto web accesible:
 
@@ -131,18 +131,25 @@ Tras `terraform apply`:
 Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
 ```
 
-La verificación posterior devolvió prioridad `100`, `GET /api/services` respondió HTTP 200 y `terraform plan -detailed-exitcode` informó que la infraestructura coincide con la configuración (código de salida `0`). La VM y el backend permanecen activos; no se ha ejecutado el teardown y pueden seguir generando cargos.
+La verificación posterior devolvió prioridad `100`, `GET /api/services` respondió HTTP 200 y `terraform plan -detailed-exitcode` informó que la infraestructura coincide con la configuración (código de salida `0`).
 
 ## 5. Teardown y control de costes
 
-Después de guardar la evidencia:
+Después de guardar la evidencia se ejecutó:
 
 ```powershell
 terraform -chdir=infra/terraform destroy
 az group exists --name "ccturnos-h3-rg"
 ```
 
-El segundo comando debe devolver `false`. Esto elimina VM, discos, IP, red y NSG. El backend remoto queda en su grupo aparte para conservar el estado y puede seguir incurriendo en costes de almacenamiento; cuando ya no necesites ese estado, elimina conscientemente también `rg-ccturnos-tfstate` desde Azure Portal o con `az group delete`. Comprueba en Cost Management que no queden recursos del laboratorio activos.
+Resultado real:
+
+```text
+Apply complete! Resources: 0 added, 0 changed, 14 destroyed.
+az group exists --name "ccturnos-h3-rg" -> false
+```
+
+Esto eliminó VM, discos, IP, red y NSG. El backend remoto permanece en su grupo aparte para conservar el estado y puede seguir incurriendo en costes de almacenamiento; cuando ya no necesites ese estado, elimina conscientemente también `rg-ccturnos-tfstate` desde Azure Portal o con `az group delete`. Comprueba en Cost Management que no queden recursos del laboratorio activos.
 
 No ejecutes `terraform destroy` sobre recursos que no pertenezcan a este despliegue. El grupo de la aplicación usa el prefijo `ccturnos-h3` y el backend un grupo dedicado `rg-ccturnos-tfstate`.
 
