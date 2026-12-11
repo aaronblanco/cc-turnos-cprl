@@ -3,6 +3,6 @@ ssh_public_key  = "ssh-ed25519 REPLACE_WITH_YOUR_PUBLIC_KEY"
 ssh_source_cidr = "203.0.113.10/32"
 
 # Optional overrides after checking your subscription quota and cost:
-# location     = "westeurope"
-# vm_size      = "Standard_B2s"
+# location     = "spaincentral"
+# vm_size      = "Standard_B2s_v2"
 # web_source_cidr = "Internet"

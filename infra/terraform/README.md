@@ -2,7 +2,7 @@
 
 ## Arquitectura
 
-El stack reutiliza la aplicación del Hito 2 en una VM Linux de Azure ubicada por defecto en `westeurope` (UE). Terraform crea un Resource Group dedicado, una VNet con subred pública y privada, una tabla de rutas, un NSG, una IP pública, una NIC y una VM Ubuntu con disco administrado. Docker y el plugin de Docker Compose se instalan al iniciar la VM.
+El stack reutiliza la aplicación del Hito 2 en una VM Linux de Azure ubicada por defecto en `spaincentral` (UE). La política de esta suscripción limita las ubicaciones a regiones concretas de la UE, por lo que `westeurope` no está permitido. Terraform crea un Resource Group dedicado, una VNet con subred pública y privada, una tabla de rutas, un NSG, una IP pública, una NIC y una VM Ubuntu con disco administrado. Docker y el plugin de Docker Compose se instalan al iniciar la VM.
 
 El NSG solo permite el frontend TCP/8080 y SSH TCP/22 desde el CIDR que configures. No se publican los puertos de las APIs. La subnet privada queda preparada para evolución, pero no aloja recursos en este despliegue sencillo. El volumen `queue-data` de Docker permanece en el disco administrado del sistema operativo entre reinicios y recreaciones de contenedor; al destruir la VM también se destruyen esos datos.
 
@@ -13,7 +13,7 @@ Las imágenes de aplicación se consumen de GHCR mediante [compose.azure.yaml](.
 - Terraform CLI 1.8 o posterior, Azure CLI y una suscripción Azure con cuota para una VM Linux.
 - Docker y Docker Compose solo son necesarios en la VM; se instalan mediante cloud-init.
 - Una clave SSH (solo la clave pública entra en Terraform) y la IP pública desde la que te conectarás.
-- Comprueba en Azure Cost Management los costes vigentes de la VM, disco e IP pública. `Standard_B2s` es solo un valor inicial y puede no estar disponible en tu cuota/región.
+- Comprueba en Azure Cost Management los costes vigentes de la VM, disco e IP pública. `Standard_B2s_v2` es el SKU candidato; confirma su cuota/disponibilidad al revisar el plan.
 
 ## 1. Crear el backend remoto
 
@@ -22,11 +22,11 @@ El backend debe existir antes de ejecutar `terraform init`. Créalo una sola vez
 ```powershell
 az login
 az account set --subscription "<SUBSCRIPTION_ID>"
-az group create --name "rg-ccturnos-tfstate" --location "westeurope"
+az group create --name "rg-ccturnos-tfstate" --location "spaincentral"
 az storage account create `
   --resource-group "rg-ccturnos-tfstate" `
   --name "<STORAGE_ACCOUNT_UNICO>" `
-  --location "westeurope" `
+  --location "spaincentral" `
   --sku "Standard_LRS" `
   --kind "StorageV2" `
   --min-tls-version "TLS1_2" `
@@ -51,7 +51,7 @@ Copy-Item infra/terraform/backend.hcl.example infra/terraform/backend.hcl
 
 Edita los ficheros locales ignorados por Git:
 
-- `infra/terraform/terraform.tfvars`: ID de suscripción, contenido de la clave pública SSH y tu IP pública con máscara `/32`. Ajusta `vm_size` si la cuota no permite `Standard_B2s`.
+- `infra/terraform/terraform.tfvars`: ID de suscripción, contenido de la clave pública SSH y tu IP pública con máscara `/32`. Ajusta `vm_size` si la cuota no permite `Standard_B2s_v2`.
 - `infra/terraform/backend.hcl`: nombre único de la cuenta de almacenamiento y el mismo ID de suscripción.
 
 Autentícate con `az login`; no añadas secretos ni claves privadas a `.tfvars`. Inicializa, revisa y aplica:
