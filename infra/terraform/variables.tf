@@ -6,7 +6,7 @@ variable "subscription_id" {
 variable "location" {
   description = "Azure region in the EU."
   type        = string
-  default     = "westeurope"
+  default     = "spaincentral"
 }
 
 variable "name_prefix" {
@@ -40,5 +40,5 @@ variable "web_source_cidr" {
 variable "vm_size" {
   description = "Azure VM SKU; confirm quota and current cost in your subscription before applying."
   type        = string
-  default     = "Standard_B2s"
+  default     = "Standard_B2s_v2"
 }
