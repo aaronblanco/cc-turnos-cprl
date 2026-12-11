@@ -72,10 +72,10 @@ Revisa el plan antes de aplicar. El estado contiene metadatos de infraestructura
 Terraform instala Docker, pero no copia credenciales ni despliega la aplicación. Conéctate usando la salida `ssh_command` de Terraform, clona el repositorio en la VM y crea allí un `.env` con un secreto aleatorio:
 
 ```powershell
-ssh azureuser@<IP_PUBLICA>
+ssh -i "$env:USERPROFILE\.ssh\cc-turnos-hito3" azureuser@<IP_PUBLICA>
 ```
 
-El Compose de Azure está en la rama `dev`, así que clona esa rama:
+Si usaste otro nombre para el fichero de clave privada, sustituye la ruta. El Compose de Azure está en la rama `dev`, así que clona esa rama:
 
 ```bash
 git clone --branch dev --single-branch https://github.com/aaronblanco/cc-turnos-cprl.git
