@@ -99,10 +99,39 @@ La URL pública es la salida `application_url`. Los datos JSON de la cola se gua
 Guarda capturas y salidas de terminal, ocultando IDs de suscripción, IPs personales y cualquier secreto:
 
 1. Guarda la salida de `terraform apply` y verifica la aplicación en `application_url`.
-2. En Azure Portal abre el NSG `${name_prefix}-public-nsg` y cambia solo el puerto destino de la regla `allow-web-8080` de `8080` a `8081`. No modifiques la regla SSH.
-3. Ejecuta `terraform plan`. Conserva la salida donde Terraform propone devolver `destination_port_range` a `8080`.
-4. Ejecuta `terraform apply` y comprueba en el Portal que `allow-web-8080` vuelve a permitir `8080`; verifica también que la aplicación responde.
+2. En Azure Portal o con Azure CLI cambia solo la prioridad de `allow-web-8080` de `100` a `105`. Esta alteración no interrumpe el acceso al puerto 8080. No modifiques la regla SSH.
+   ```powershell
+   az network nsg rule update --resource-group "ccturnos-h3-rg" --nsg-name "ccturnos-h3-public-nsg" --name "allow-web-8080" --priority 105
+   ```
+3. Ejecuta `terraform plan`. Conserva la salida donde Terraform propone devolver `priority` a `100`.
+4. Ejecuta `terraform apply` y comprueba en Azure que `allow-web-8080` vuelve a prioridad `100`; verifica también que la aplicación responde.
 5. Añade capturas y trazas reales a la documentación de entrega. No inventes resultados ni reutilices salidas de ejemplo.
+
+### Ejecución realizada
+
+El 11-12-2026 se aplicaron los 14 recursos y se desplegaron los cuatro contenedores. La aplicación está disponible en [http://68.221.131.235:8080](http://68.221.131.235:8080).
+
+La deriva se indujo por CLI, manteniendo el puerto web accesible:
+
+```powershell
+az network nsg rule update --resource-group "ccturnos-h3-rg" --nsg-name "ccturnos-h3-public-nsg" --name "allow-web-8080" --priority 105
+# Resultado: 105
+```
+
+`terraform plan` detectó la diferencia exacta:
+
+```text
+priority = 105 -> 100
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Tras `terraform apply`:
+
+```text
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+```
+
+La verificación posterior devolvió prioridad `100`, `GET /api/services` respondió HTTP 200 y `terraform plan -detailed-exitcode` informó que la infraestructura coincide con la configuración (código de salida `0`). La VM y el backend permanecen activos; no se ha ejecutado el teardown y pueden seguir generando cargos.
 
 ## 5. Teardown y control de costes
 
