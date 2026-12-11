@@ -1,0 +1,117 @@
+# Hito 3: Azure + Terraform
+
+## Arquitectura
+
+El stack reutiliza la aplicación del Hito 2 en una VM Linux de Azure ubicada por defecto en `westeurope` (UE). Terraform crea un Resource Group dedicado, una VNet con subred pública y privada, una tabla de rutas, un NSG, una IP pública, una NIC y una VM Ubuntu con disco administrado. Docker y el plugin de Docker Compose se instalan al iniciar la VM.
+
+El NSG solo permite el frontend TCP/8080 y SSH TCP/22 desde el CIDR que configures. No se publican los puertos de las APIs. La subnet privada queda preparada para evolución, pero no aloja recursos en este despliegue sencillo. El volumen `queue-data` de Docker permanece en el disco administrado del sistema operativo entre reinicios y recreaciones de contenedor; al destruir la VM también se destruyen esos datos.
+
+Las imágenes de aplicación se consumen de GHCR mediante [compose.azure.yaml](../../compose.azure.yaml). Asegúrate de que los cuatro paquetes de GHCR sean públicos para la práctica. Si son privados, inicia sesión en GHCR en la VM con un token que tenga únicamente `read:packages`; no lo pongas en Terraform, cloud-init, Git ni en comandos que queden en el historial.
+
+## Requisitos
+
+- Terraform CLI 1.8 o posterior, Azure CLI y una suscripción Azure con cuota para una VM Linux.
+- Docker y Docker Compose solo son necesarios en la VM; se instalan mediante cloud-init.
+- Una clave SSH (solo la clave pública entra en Terraform) y la IP pública desde la que te conectarás.
+- Comprueba en Azure Cost Management los costes vigentes de la VM, disco e IP pública. `Standard_B2s` es solo un valor inicial y puede no estar disponible en tu cuota/región.
+
+## 1. Crear el backend remoto
+
+El backend debe existir antes de ejecutar `terraform init`. Créalo una sola vez en un grupo dedicado, separado del grupo de la aplicación para que `terraform destroy` de la aplicación no elimine el estado. Estos comandos de PowerShell usan Azure CLI con tu sesión interactiva:
+
+```powershell
+az login
+az account set --subscription "<SUBSCRIPTION_ID>"
+az group create --name "rg-ccturnos-tfstate" --location "westeurope"
+az storage account create `
+  --resource-group "rg-ccturnos-tfstate" `
+  --name "<STORAGE_ACCOUNT_UNICO>" `
+  --location "westeurope" `
+  --sku "Standard_LRS" `
+  --kind "StorageV2" `
+  --min-tls-version "TLS1_2" `
+  --allow-blob-public-access false `
+  --allow-shared-key-access false
+az storage container create `
+  --account-name "<STORAGE_ACCOUNT_UNICO>" `
+  --name "tfstate" `
+  --auth-mode login
+```
+
+Asigna a tu usuario el rol `Storage Blob Data Contributor` en el Storage Account (Azure Portal o `az role assignment create`) para leer/escribir el blob y adquirir su lease. El backend `azurerm` usa Azure AD y el lease del blob para bloquear operaciones concurrentes; no se usan claves de almacenamiento en el archivo de backend. El grupo y la cuenta de estado están fuera del estado principal y su coste no desaparece al destruir la aplicación.
+
+## 2. Configurar y revisar Terraform
+
+Desde la raíz del repositorio:
+
+```powershell
+Copy-Item infra/terraform/terraform.tfvars.example infra/terraform/terraform.tfvars
+Copy-Item infra/terraform/backend.hcl.example infra/terraform/backend.hcl
+```
+
+Edita los ficheros locales ignorados por Git:
+
+- `infra/terraform/terraform.tfvars`: ID de suscripción, contenido de la clave pública SSH y tu IP pública con máscara `/32`. Ajusta `vm_size` si la cuota no permite `Standard_B2s`.
+- `infra/terraform/backend.hcl`: nombre único de la cuenta de almacenamiento y el mismo ID de suscripción.
+
+Autentícate con `az login`; no añadas secretos ni claves privadas a `.tfvars`. Inicializa, revisa y aplica:
+
+```powershell
+terraform -chdir=infra/terraform init -backend-config=backend.hcl
+terraform -chdir=infra/terraform fmt -check -recursive
+terraform -chdir=infra/terraform validate
+terraform -chdir=infra/terraform plan -out=hito3.tfplan
+terraform -chdir=infra/terraform apply hito3.tfplan
+terraform -chdir=infra/terraform output
+```
+
+Revisa el plan antes de aplicar. El estado contiene metadatos de infraestructura y debe permanecer en el backend remoto; no publiques `terraform.tfstate`, planes guardados ni ficheros `.tfvars`.
+
+## 3. Arrancar la aplicación
+
+Terraform instala Docker, pero no copia credenciales ni despliega la aplicación. Conéctate usando la salida `ssh_command` de Terraform, clona el repositorio en la VM y crea allí un `.env` con un secreto aleatorio:
+
+```powershell
+ssh azureuser@<IP_PUBLICA>
+git clone https://github.com/aaronblanco/cc-turnos-cprl.git
+cd cc-turnos-cprl
+cp .env.example .env
+nano .env
+```
+
+En `.env`, sustituye `JWT_SECRET` por un valor aleatorio y selecciona `IMAGE_TAG=latest` o el SHA completo de una ejecución publicada por CI. No compartas ese `.env`. Levanta y verifica:
+
+```bash
+sudo docker compose -f compose.azure.yaml pull
+sudo docker compose -f compose.azure.yaml up -d
+sudo docker compose -f compose.azure.yaml ps
+```
+
+La URL pública es la salida `application_url`. Los datos JSON de la cola se guardan en el volumen Docker `queue-data`, dentro del disco administrado de la VM.
+
+## 4. Evidencia del Reconciler Pattern
+
+Guarda capturas y salidas de terminal, ocultando IDs de suscripción, IPs personales y cualquier secreto:
+
+1. Guarda la salida de `terraform apply` y verifica la aplicación en `application_url`.
+2. En Azure Portal abre el NSG `${name_prefix}-public-nsg` y cambia solo el puerto destino de la regla `allow-web-8080` de `8080` a `8081`. No modifiques la regla SSH.
+3. Ejecuta `terraform plan`. Conserva la salida donde Terraform propone devolver `destination_port_range` a `8080`.
+4. Ejecuta `terraform apply` y comprueba en el Portal que `allow-web-8080` vuelve a permitir `8080`; verifica también que la aplicación responde.
+5. Añade capturas y trazas reales a la documentación de entrega. No inventes resultados ni reutilices salidas de ejemplo.
+
+## 5. Teardown y control de costes
+
+Después de guardar la evidencia:
+
+```powershell
+terraform -chdir=infra/terraform destroy
+az group exists --name "ccturnos-h3-rg"
+```
+
+El segundo comando debe devolver `false`. Esto elimina VM, discos, IP, red y NSG. El backend remoto queda en su grupo aparte para conservar el estado y puede seguir incurriendo en costes de almacenamiento; cuando ya no necesites ese estado, elimina conscientemente también `rg-ccturnos-tfstate` desde Azure Portal o con `az group delete`. Comprueba en Cost Management que no queden recursos del laboratorio activos.
+
+No ejecutes `terraform destroy` sobre recursos que no pertenezcan a este despliegue. El grupo de la aplicación usa el prefijo `ccturnos-h3` y el backend un grupo dedicado `rg-ccturnos-tfstate`.
+
+## Alcance respecto a los hitos siguientes
+
+Este hito aprovisiona y verifica la infraestructura. El despliegue automatizado desde GitHub Actions, la identidad de mínimo privilegio para CI/CD y la auditoría automática con `terraform plan -detailed-exitcode` pertenecen al Hito 4 y no se adelantan aquí.

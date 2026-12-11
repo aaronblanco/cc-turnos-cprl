@@ -66,6 +66,10 @@ docker compose down -v
 
 El ultimo comando elimina tambien los datos persistentes de cola.
 
+## Hito 3: Azure y Terraform
+
+La propuesta de despliegue educativo usa una VM Linux en Azure y reutiliza Docker Compose. La infraestructura Terraform, la configuración para imágenes de GHCR, el backend remoto y el procedimiento para evidenciar drift y destruir los recursos están descritos en la [guía de Azure/Terraform](infra/terraform/README.md).
+
 ## Usuarios de demostracion
 
 Son credenciales ficticias solo para desarrollo local:
