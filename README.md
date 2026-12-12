@@ -68,7 +68,41 @@ El ultimo comando elimina tambien los datos persistentes de cola.
 
 ## Hito 3: Azure y Terraform
 
-La propuesta de despliegue educativo usa una VM Linux en Azure y reutiliza Docker Compose. La infraestructura Terraform, la configuración para imágenes de GHCR, el backend remoto y el procedimiento para evidenciar drift y destruir los recursos están descritos en la [guía de Azure/Terraform](infra/terraform/README.md).
+### Arquitectura aprovisionada
+
+Se desplegó la aplicación del Hito 2 en una VM Ubuntu de Azure, en `spaincentral` (UE), reutilizando Docker Compose y las imágenes públicas de GHCR. La política de Azure for Students no permitía `westeurope`, por lo que se eligió una región UE autorizada. Terraform creó 14 recursos: Resource Group, VNet con subred pública y privada, rutas, NSG, IP pública, NIC, VM y disco administrado. El NSG expuso el frontend en TCP/8080 y limitó SSH a la IP del alumno; las APIs quedaron en la red privada de Compose. La cola se persistía en el volumen Docker `queue-data`.
+
+El estado Terraform se guardó en un contenedor Azure Blob independiente, autenticado con Azure AD y bloqueo mediante lease. El grupo de la aplicación se podía destruir sin borrar el backend.
+
+### Experimento Reconciler
+
+Tras `terraform apply`, se cambió manualmente la prioridad de la regla web `allow-web-8080` de `100` a `105` mediante Azure CLI. El cambio no interrumpió el servicio y Terraform detectó la deriva:
+
+```text
+priority = 105 -> 100
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Al reconciliar con `terraform apply`, Terraform restauró la prioridad deseada:
+
+```text
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+```
+
+La comprobación posterior confirmó la prioridad `100`, respuesta HTTP 200 en `GET /api/services` y `terraform plan -detailed-exitcode` sin cambios (código `0`).
+
+### Destrucción y estado actual
+
+Al terminar la práctica se ejecutó `terraform destroy`:
+
+```text
+Apply complete! Resources: 0 added, 0 changed, 14 destroyed.
+az group exists --name "ccturnos-h3-rg" -> false
+```
+
+La VM, sus discos, la IP y la red ya no existen; por tanto, la URL pública usada durante la práctica dejó de estar activa. El backend remoto se conservó en `rg-ccturnos-tfstate` para mantener el estado de Terraform y puede seguir incurriendo en costes de almacenamiento. Cuando ya no se necesite, se puede eliminar ese grupo desde Azure.
+
+> **Evidencia gráfica pendiente:** el repositorio no contiene capturas de pantalla auténticas del Portal/terminal. Los resultados reproducibles del experimento están registrados arriba y en la [guía detallada de Azure/Terraform](infra/terraform/README.md), pero las capturas exigidas literalmente por el hito deben adjuntarse si se dispone de ellas. No se han generado imágenes simuladas.
 
 ## Usuarios de demostracion
 
