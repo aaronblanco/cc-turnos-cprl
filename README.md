@@ -68,7 +68,39 @@ El ultimo comando elimina tambien los datos persistentes de cola.
 
 ## Hito 3: Azure y Terraform
 
-La propuesta de despliegue educativo usa una VM Linux en Azure y reutiliza Docker Compose. La infraestructura Terraform, la configuración para imágenes de GHCR, el backend remoto y el procedimiento para evidenciar drift y destruir los recursos están descritos en la [guía de Azure/Terraform](infra/terraform/README.md).
+### Infraestructura desplegada
+
+Se aprovisionó la aplicación del Hito 2 en una VM Ubuntu de Azure en `spaincentral` (UE), reutilizando Docker Compose y las imágenes públicas de GHCR. La política de Azure for Students no permitía desplegar en `westeurope`, por lo que se eligió una región autorizada. Terraform creó 14 recursos, incluyendo Resource Group, VNet con subred pública y privada, rutas, NSG, IP pública, NIC, VM y disco administrado. El NSG expuso el frontend en TCP/8080 y limitó SSH a la IP autorizada; las APIs permanecieron en la red privada de Compose.
+
+El estado de Terraform se almacenó en Azure Blob, separado del grupo de la aplicación, con autenticación Azure AD y bloqueo mediante lease. La [guía de Azure/Terraform](infra/terraform/README.md) contiene los módulos, el procedimiento reproducible y los resultados detallados.
+
+### Verificación del Reconciler Pattern
+
+Se cambió manualmente la prioridad de la regla `allow-web-8080` de `100` a `105`. Terraform detectó la deriva:
+
+```text
+priority = 105 -> 100
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Al ejecutar `terraform apply`, se restauró el valor deseado:
+
+```text
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+```
+
+La aplicación respondió HTTP 200 en `GET /api/services`, la prioridad volvió a `100` y `terraform plan -detailed-exitcode` finalizó sin diferencias (código `0`).
+
+### Destrucción y estado actual
+
+Al completar la práctica se ejecutó `terraform destroy`:
+
+```text
+Apply complete! Resources: 0 added, 0 changed, 14 destroyed.
+az group exists --name "ccturnos-h3-rg" -> false
+```
+
+La VM, sus discos, IP y red quedaron eliminados y la aplicación dejó de estar publicada. El backend remoto se conservó en `rg-ccturnos-tfstate` para retener el estado de Terraform; puede seguir incurriendo en costes de almacenamiento y se puede eliminar desde Azure cuando ya no se necesite.
 
 ## Usuarios de demostracion
 
@@ -132,4 +164,4 @@ El workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) se ejecuta en `
 Se han consultado la [Arquitectura de referencia Microfrontend](https://desarrollo.juntadeandalucia.es/recursos/reglas-pautas/arquitectura-referencia-microfrontend), la [Guia de desarrollo de soluciones web-microfrontend](https://desarrollo.juntadeandalucia.es/recursos/reglas-pautas/guia-desarrollo-soluciones-web-microfrontend) y la [Norma para el desarrollo de microfrontends](https://desarrollo.juntadeandalucia.es/recursos/reglas-pautas/norma-para-el-desarrollo-microfrontends). La guia tambien enlaza el [tema Bootstrap de la Junta](https://gitlab.juntadeandalucia.es/portal-jjaa/sass-junta-andalucia) y su [CDN de componentes](https://cdn.juntadeandalucia.es/components/docs/).
 Copilot se ha usado para documentación y refactorización de codigo, pero no para la logica de negocio ni la seguridad.
 
-No se ha incorporado ningun logotipo oficial ni identidad grafica autorizada. 
+No se ha incorporado ningun logotipo oficial ni identidad grafica autorizada.
