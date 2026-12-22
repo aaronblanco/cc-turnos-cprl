@@ -72,6 +72,12 @@ services:
       - frontend
       # Es la red compartida para que el frontend pueda alcanzar las APIs.
       - backend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
 networks:
   frontend:
