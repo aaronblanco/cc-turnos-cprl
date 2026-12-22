@@ -1,0 +1,111 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-production-deployment
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.8.5
+
+      - name: Initialize Terraform backend
+        run: |
+          terraform -chdir=infra/terraform init -input=false \
+            -backend-config="resource_group_name=rg-ccturnos-tfstate" \
+            -backend-config="storage_account_name=ccturnosstateb0619181" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=cc-turnos-cprl-hito3.tfstate" \
+            -backend-config="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+            -backend-config="use_azuread_auth=true" \
+            -backend-config="use_cli=true"
+        env:
+          TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          TF_VAR_ssh_public_key: ${{ secrets.AZURE_SSH_PUBLIC_KEY }}
+          TF_VAR_ssh_source_cidr: ${{ secrets.AZURE_SSH_SOURCE_CIDR }}
+
+      - name: Check infrastructure drift
+        run: |
+          set +e
+          terraform -chdir=infra/terraform plan -input=false -no-color -detailed-exitcode
+          plan_status=$?
+          set -e
+
+          if [ "$plan_status" -eq 0 ]; then
+            echo "Terraform state matches the declared infrastructure."
+          elif [ "$plan_status" -eq 2 ]; then
+            echo "::error::Terraform reports infrastructure changes or drift. Review and apply the plan before deployment."
+            exit 1
+          else
+            exit "$plan_status"
+          fi
+        env:
+          TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          TF_VAR_ssh_public_key: ${{ secrets.AZURE_SSH_PUBLIC_KEY }}
+          TF_VAR_ssh_source_cidr: ${{ secrets.AZURE_SSH_SOURCE_CIDR }}
+
+  deploy:
+    needs: audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy the CI image to the Azure VM
+        env:
+          IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Unexpected image tag."
+            exit 1
+          fi
+
+          az vm run-command invoke \
+            --resource-group ccturnos-h3-rg \
+            --name ccturnos-h3-vm \
+            --command-id RunShellScript \
+            --scripts "
+              set -eu
+              app_dir=/opt/cc-turnos-cprl
+              mkdir -p \"\$app_dir\"
+              curl -fsSL \"https://raw.githubusercontent.com/aaronblanco/cc-turnos-cprl/${IMAGE_TAG}/compose.azure.yaml\" -o \"\$app_dir/compose.azure.yaml\"
+              cd \"\$app_dir\"
+              IMAGE_TAG=${IMAGE_TAG} docker compose -f compose.azure.yaml pull
+              IMAGE_TAG=${IMAGE_TAG} docker compose -f compose.azure.yaml up -d --wait
+              curl -fsS http://127.0.0.1:8080/api/services >/dev/null
+            "

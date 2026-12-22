@@ -142,17 +142,39 @@ terraform -chdir=infra/terraform destroy
 az group exists --name "ccturnos-h3-rg"
 ```
 
-Resultado real:
+Resultado real en el teardown del 11-12-2026:
 
 ```text
 Apply complete! Resources: 0 added, 0 changed, 14 destroyed.
 az group exists --name "ccturnos-h3-rg" -> false
 ```
 
-Esto eliminó VM, discos, IP, red y NSG. El backend remoto permanece en su grupo aparte para conservar el estado y puede seguir incurriendo en costes de almacenamiento; cuando ya no necesites ese estado, elimina conscientemente también `rg-ccturnos-tfstate` desde Azure Portal o con `az group delete`. Comprueba en Cost Management que no queden recursos del laboratorio activos.
+Esto eliminó VM, discos, IP, red, NSG y el grupo de aplicación en ese momento. Para el CD del Hito 4, el grupo `ccturnos-h3-rg` se crea antes y Terraform lo consulta como grupo existente para limitar los permisos de la identidad a ese ámbito; `terraform destroy` elimina los recursos de aplicación, pero deja el grupo vacío. Un grupo vacío no genera coste. El backend remoto permanece en su grupo aparte para conservar el estado y puede seguir incurriendo en costes de almacenamiento; cuando ya no necesites ese estado, elimina conscientemente también `rg-ccturnos-tfstate` desde Azure Portal o con `az group delete`. Comprueba en Cost Management que no queden recursos del laboratorio activos.
 
 No ejecutes `terraform destroy` sobre recursos que no pertenezcan a este despliegue. El grupo de la aplicación usa el prefijo `ccturnos-h3` y el backend un grupo dedicado `rg-ccturnos-tfstate`.
 
-## Alcance respecto a los hitos siguientes
+## Hito 4: despliegue continuo desde GitHub Actions
 
-Este hito aprovisiona y verifica la infraestructura. El despliegue automatizado desde GitHub Actions, la identidad de mínimo privilegio para CI/CD y la auditoría automática con `terraform plan -detailed-exitcode` pertenecen al Hito 4 y no se adelantan aquí.
+El workflow [cd.yml](../../.github/workflows/cd.yml) se activa al completarse con éxito el workflow CI en un `push` a `main`. Primero ejecuta `terraform plan -detailed-exitcode`; si detecta cambios o deriva, detiene el despliegue para que se revise y aplique Terraform de forma controlada. Si el estado coincide, actualiza los contenedores en la VM usando el SHA exacto publicado por CI y verifica `GET /api/services`. La actualización recrea solo los contenedores cuya imagen cambió y espera a que estén disponibles; en una VM única puede haber una breve interrupción, no es alta disponibilidad.
+
+La autenticación usa OIDC y una identidad administrada asignada por el usuario (`id-ccturnos-github-actions`), no un secreto de cliente. La identidad confía únicamente en el sujeto GitHub `repo:aaronblanco/cc-turnos-cprl:ref:refs/heads/main`, tiene `Contributor` solo en `ccturnos-h3-rg` y `Storage Blob Data Contributor` solo en la cuenta que guarda el estado. Un grupo de recursos no tiene un `client ID`; ese identificador pertenece a la identidad administrada. El runtime genera un `JWT_SECRET` aleatorio en la VM durante su inicialización; no se transmite desde GitHub Actions.
+
+En **Settings > Secrets and variables > Actions > Secrets**, crea los siguientes secretos:
+
+| Secret | Valor |
+|---|---|
+| `AZURE_CLIENT_ID` | Client ID devuelto al crear `id-ccturnos-github-actions` |
+| `AZURE_TENANT_ID` | Tenant ID de `az account show` |
+| `AZURE_SUBSCRIPTION_ID` | ID de Azure for Students |
+| `AZURE_SSH_PUBLIC_KEY` | Contenido de la clave pública configurada en `terraform.tfvars` |
+| `AZURE_SSH_SOURCE_CIDR` | IP pública autorizada para SSH, con máscara `/32`, igual a `terraform.tfvars` |
+
+No guardes la clave SSH privada ni un `AZURE_CLIENT_SECRET`; el despliegue usa Azure Run Command a través del plano de control, por lo que GitHub no necesita conectividad SSH entrante a la VM. Los secretos de Azure anteriores no incluyen una contraseña de aplicación: el token OIDC se emite para cada ejecución.
+
+Antes del primer CD, hay que desplegar la infraestructura una vez desde el equipo autorizado:
+
+1. Añade los cinco secretos anteriores al repositorio.
+2. Ejecuta `terraform apply` desde local con el `backend.hcl` y `terraform.tfvars` configurados. La VM de Hito 3 está destruida; este paso la vuelve a crear y puede generar costes mientras siga activa.
+3. Espera a que termine cloud-init e instala Docker/Compose. El primer commit con CI exitoso activa CD; el plan debe devolver código `0` (sin cambios) para permitir el despliegue.
+
+El job de auditoría requiere un estado Terraform existente y sincronizado. No ejecuta `terraform apply` automáticamente: así un drift o un cambio pendiente bloquea el despliegue, en lugar de modificar la infraestructura sin revisión. Tras crear recursos o cambiar variables Terraform, aplica los cambios de forma controlada antes del siguiente despliegue.

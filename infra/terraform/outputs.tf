@@ -1,6 +1,6 @@
 output "resource_group_name" {
   description = "Resource group containing the application infrastructure."
-  value       = azurerm_resource_group.app.name
+  value       = data.azurerm_resource_group.app.name
 }
 
 output "public_ip_address" {

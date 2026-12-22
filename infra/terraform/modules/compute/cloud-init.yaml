@@ -1,7 +1,23 @@
 #cloud-config
 package_update: true
 packages:
+  - curl
   - docker.io
   - docker-compose-v2
+  - openssl
+write_files:
+  - path: /usr/local/sbin/cc-turnos-init
+    owner: root:root
+    permissions: '0700'
+    content: |
+      #!/bin/sh
+      set -eu
+      app_dir=/opt/cc-turnos-cprl
+      install -d -m 700 "$app_dir"
+      if [ ! -s "$app_dir/.env" ]; then
+        umask 077
+        printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)" > "$app_dir/.env"
+      fi
 runcmd:
   - [systemctl, enable, --now, docker]
+  - [/usr/local/sbin/cc-turnos-init]
