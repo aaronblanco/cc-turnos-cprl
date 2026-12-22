@@ -102,6 +102,24 @@ az group exists --name "ccturnos-h3-rg" -> false
 
 La VM, sus discos, IP y red quedaron eliminados y la aplicación dejó de estar publicada. El backend remoto se conservó en `rg-ccturnos-tfstate` para retener el estado de Terraform; puede seguir incurriendo en costes de almacenamiento y se puede eliminar desde Azure cuando ya no se necesite.
 
+## Hito 4: identidad de GitHub Actions en Azure
+
+El despliegue continuo todavía no está habilitado. GitHub Actions no puede iniciar sesión en Azure usando únicamente `AZURE_SUBSCRIPTION_ID`: el flujo OIDC también necesita un `AZURE_CLIENT_ID` de una aplicación/identidad federada y el `AZURE_TENANT_ID`.
+
+En esta suscripción Azure for Students, la cuenta conectada pudo leer el ID del tenant mediante `az account show`, pero no pudo registrar una aplicación de Microsoft Entra. Azure CLI devolvió: `Directory permission is needed for the current user to register the application. Insufficient privileges to complete the operation.` La suscripción de Azure y los permisos del directorio Entra son ámbitos distintos; tener acceso a la suscripción no concede automáticamente permiso para crear aplicaciones. Por tanto, esto no se resuelve guardando más valores en GitHub Secrets ni es una limitación del campo de secretos.
+
+Para desbloquearlo, el administrador del directorio debe permitir el registro de aplicaciones o asignar el rol Entra **Application Developer**, o crear la aplicación/service principal por el alumno. Esa identidad debe tener una credencial federada de GitHub Actions restringida a `aaronblanco/cc-turnos-cprl` y la rama `main`. No se debe crear un `AZURE_CLIENT_SECRET`; se recomienda OIDC.
+
+Cuando estén disponibles los identificadores, el workflow podrá usar:
+
+| Nombre en GitHub Actions | Origen | Tipo recomendado |
+|---|---|---|
+| `AZURE_SUBSCRIPTION_ID` | ID de la suscripción Azure for Students | Secret o variable |
+| `AZURE_TENANT_ID` | ID de directorio mostrado por `az account show` o por el administrador | Variable |
+| `AZURE_CLIENT_ID` | Application (client) ID de la identidad creada por el administrador | Variable |
+
+No se han añadido valores de cuenta al repositorio. Hasta que exista esta identidad, no es posible validar el inicio de sesión OIDC ni ejecutar el CD; además, los recursos de aplicación de Hito 3 se destruyeron y deben aprovisionarse de nuevo antes de desplegar.
+
 ## Usuarios de demostracion
 
 Son credenciales ficticias solo para desarrollo local:
